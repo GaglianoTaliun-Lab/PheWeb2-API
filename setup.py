@@ -6,7 +6,7 @@
 # to update deps: `kpa pip-find-updates`, edit, `pip3 install -U --upgrade-strategy=eager .`, test
 # to test: `./setup.py test` or `pytest`
 
-from setuptools import setup
+from setuptools import find_packages, setup
 import importlib
 import sys
 
@@ -65,7 +65,7 @@ setup(
         "Topic :: Scientific/Engineering :: Bio-Informatics",
         "Topic :: Internet :: WWW/HTTP :: WSGI :: Application",
     ],
-    packages=["pheweb_api"],
+    packages=find_packages(include=["pheweb_api", "pheweb_api.*"]),
     py_modules=["app", "config"],
     entry_points={
         "console_scripts": [
