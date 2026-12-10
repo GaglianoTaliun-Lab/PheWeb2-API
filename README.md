@@ -145,8 +145,11 @@ To ingest GWAS summary statistics files into PheWeb2, you need to create the Man
 | Number of tested controls                           | num_controls  | int                                 | false     |
 | Category of trait                                   | category      | float                               | false     |
 | Variable of Interaction Testing                     | interaction   | string                              | false     |
-| Category of stratification (Can be more than one)   | interaction   | "stratification.*" (where *=string) | false     |
+| Category of stratification (Can be more than one)   | stratification   | "stratification.*" (*=string) | false†     |
 
+> [!NOTE]
+> If `ENABLE_STRATIFICATIONS` config is set to True, your manifest file must contains category of stratifications.
+> If `ENABLE_STRATIFICATIONS` config is set to False, your manifest file must NOT contains any category of stratification.
 
 ### 3.5a. Ingesting GWAS summary statistics files using a single node
 

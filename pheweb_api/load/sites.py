@@ -138,8 +138,8 @@ class MergeManager:
 
         # Get pheno from pheno list
         for pheno in get_phenotypes_to_process():
-            if conf.has_stratifications():
-                pheno["phenocode"] = get_phenocode_with_stratifications(pheno)
+
+            pheno["phenocode"] = get_phenocode_with_stratifications(pheno)
 
             filepath = get_pheno_filepath("parsed", pheno["phenocode"])
 

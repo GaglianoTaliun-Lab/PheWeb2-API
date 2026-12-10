@@ -7,6 +7,7 @@ import os
 from ..file_utils import VariantFileReader, VariantFileWriter, get_pheno_filepath, backup_file, get_tmp_path
 from ..utils import (
     get_phenolist,
+    pheno_has_interaction,
     get_phenocode_with_stratifications,
     get_phenocode_with_suffixes,
     chrom_order,
@@ -42,10 +43,10 @@ def run(argv: List[str]) -> None:
 
     # For each pheno in phenos, we need to update the phenocode if stratified.
     for pheno in phenos:
-        if pheno["interaction"] is not None:
+        if pheno_has_interaction(pheno):
             pheno["phenocode"] = get_phenocode_with_suffixes(pheno)
             interaction_phenos.append(pheno)
-        elif conf.has_stratifications():
+        else:
             pheno["phenocode"] = get_phenocode_with_stratifications(pheno)
             non_interaction_phenos.append(pheno)
 

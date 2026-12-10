@@ -1,4 +1,4 @@
-from ..utils import chrom_order, chrom_order_list, chrom_aliases, PheWebError
+from ..utils import chrom_order, chrom_order_list, chrom_aliases, PheWebError, pheno_has_interaction
 from .. import parse_utils
 from .. import conf
 from ..file_utils import read_maybe_gzip
@@ -139,7 +139,11 @@ class AssocFileReader:
     def __init__(self, filepath, pheno, r2_reader=None, use_external_r2: bool = False):
         self.filepath = filepath
         self._pheno = pheno
-        self._interaction = pheno["interaction"]
+        self._interaction = ""
+
+        if pheno_has_interaction(pheno):
+            self._interaction = pheno["interaction"]
+
         self.r2_reader = r2_reader
         self.use_external_r2 = use_external_r2 # bool to indicate if the R2 values are read from an external file
 

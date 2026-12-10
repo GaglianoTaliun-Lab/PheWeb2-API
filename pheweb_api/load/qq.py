@@ -16,8 +16,9 @@ from ..utils import (
     round_sig,
     approx_equal,
     PheWebError,
-    get_phenocode_with_stratifications,
     get_phenocode_with_suffixes,
+    get_phenocode_with_stratifications,
+    pheno_has_interaction,
     get_phenotypes_to_process
 )
 from .. import conf
@@ -54,10 +55,10 @@ def run(argv: List[str]) -> None:
 
     # For each pheno in phenos, we need to update the phenocode if stratified.
     for pheno in phenos:
-        if pheno["interaction"] is not None:
+        if pheno_has_interaction(pheno):
             pheno["phenocode"] = get_phenocode_with_suffixes(pheno)
             interaction_phenos.append(pheno)
-        elif conf.has_stratifications():
+        else:
             pheno["phenocode"] = get_phenocode_with_stratifications(pheno)
             non_interaction_phenos.append(pheno)
 
@@ -80,7 +81,7 @@ def run(argv: List[str]) -> None:
 
 def get_input_filepaths(pheno: dict) -> List[str]:
     # make sure cluster can handle interaction files
-    if pheno.get("interaction") is not None:
+    if pheno_has_interaction(pheno):
         return [get_pheno_filepath("interaction", pheno["phenocode"])]
     return [get_pheno_filepath("pheno_gz", pheno["phenocode"])]
     # return [get_pheno_filepath("pheno_gz", pheno["phenocode"])]
@@ -95,7 +96,7 @@ def get_output_filepaths(pheno: dict) -> List[str]:
 
 
 def make_json_file(pheno: Dict[str, Any], ignore=None) -> None:
-    if pheno["interaction"] is not None:
+    if pheno_has_interaction(pheno):
         input_filepath = get_pheno_filepath("interaction", pheno["phenocode"])
     else:
         input_filepath = get_pheno_filepath("pheno_gz", pheno["phenocode"])

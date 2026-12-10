@@ -101,7 +101,7 @@ def get_phenolist_no_interaction(filepath: ty.Optional[str] = None) -> ty.List[t
 
     i = 0
     while i < len(phenolist):
-        if phenolist[i]["interaction"] is not None:
+        if pheno_has_interaction(phenolist[i]):
             del phenolist[i]  # Remove the element from the list
         else:
             phenolist[i]["phenocode"] = urllib.parse.quote_plus(
@@ -206,22 +206,49 @@ def get_padded_gene_tuples() -> ty.Iterator[ty.Tuple[str, int, int, str, int, in
         yield (chrom, start, end, genename, true_start, true_end)
 
 
-def get_phenocode_with_stratifications(pheno: dict) -> str:
+def get_phenocode_with_interaction(pheno: dict) -> str:
     phenocode = pheno["phenocode"]
-    for stratification in pheno["stratification"]:
-        phenocode += "." + pheno["stratification"][stratification]
+    if pheno_has_interaction(pheno):
+        phenocode += ".interaction-" + pheno["interaction"]
+
+    return phenocode
+
+def get_phenocode_with_stratifications(pheno: dict) -> str:
+
+    phenocode = pheno["phenocode"]
+
+    if pheno_has_stratification(pheno):
+
+        for stratification in pheno["stratification"]:
+            phenocode += "." + pheno["stratification"][stratification]
 
     return phenocode
 
 
 def get_phenocode_with_suffixes(pheno: dict) -> str:
+    from .conf import has_stratifications
     phenocode = pheno["phenocode"]
-    if pheno["interaction"] is not None:
+    if pheno_has_interaction(pheno):
         phenocode += ".interaction-" + pheno["interaction"]
-    for stratification in pheno["stratification"]:
-        phenocode += "." + pheno["stratification"][stratification]
+    if has_stratifications() and pheno_has_stratification(pheno):
+        for stratification in pheno["stratification"]:
+            phenocode += "." + pheno["stratification"][stratification]
     return phenocode
 
+def pheno_has_interaction(pheno: dict) -> bool:
+
+    if "interaction" not in pheno or not pheno["interaction"]:
+            return False
+
+    return True
+    
+
+def pheno_has_stratification(pheno: dict) -> bool:
+
+    if "stratification" not in pheno or not pheno["stratification"]:
+        return False
+
+    return True
 
 def get_stratification_paths_server(phenos: dict) -> [str]:
     stratification_paths = []
