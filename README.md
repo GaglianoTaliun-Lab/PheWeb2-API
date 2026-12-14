@@ -148,8 +148,10 @@ To ingest GWAS summary statistics files into PheWeb2, you need to create the Man
 | Category of stratification (Can be more than one)   | stratification   | "stratification.*" (*=string) | false†     |
 
 > [!NOTE]
-> If `ENABLE_STRATIFICATIONS` config is set to True, your manifest file must contains category of stratifications.
-> If `ENABLE_STRATIFICATIONS` config is set to False, your manifest file must NOT contains any category of stratification.
+> `ENABLE_STRATIFICATIONS` must be consistant across ingestions. An Pheweb2 instance can only supports 
+> phenotypes with stratifications OR without stratifications, not both.
+> If `ENABLE_STRATIFICATIONS` config is set to True, your manifest file must contains stratifications.
+> If `ENABLE_STRATIFICATIONS` config is set to False, your manifest file must NOT contains stratifications.
 
 ### 3.5a. Ingesting GWAS summary statistics files using a single node
 

@@ -103,6 +103,7 @@ class InteractionList(Resource):
             return {"message": "Internal server error."}, 500
 
 
+@api.route("/<phenocode>/manhattan", defaults={"stratification": None})
 @api.route("/<phenocode>/<stratification>/manhattan")
 class Manhattan(Resource):
     def get(self, phenocode, stratification=None):
@@ -142,6 +143,7 @@ class PhenoFilterSingle(Resource):
             return {"message": "Internal server error."}, 500
 
 
+@api.route("/<phenocode>/download", defaults={"stratification": None})
 @api.route("/<phenocode>/<stratification>/download")
 class SumStats(Resource):
     def get(self, phenocode, stratification=None):
@@ -164,6 +166,7 @@ class SumStats(Resource):
             return {"message": "Internal server error."}, 500
 
 
+@api.route("/<phenocode>/qq", defaults={"stratification": None})
 @api.route("/<phenocode>/<stratification>/qq")
 class QQ(Resource):
     def get(self, phenocode, stratification=None):

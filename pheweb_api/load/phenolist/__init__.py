@@ -1,8 +1,5 @@
-from typing import List, Tuple
-
-from ...utils import PheWebError
+from ...utils import PheWebError, pheno_has_interaction
 from ...file_utils import (
-    get_generated_path,
     make_basedir,
     get_filepath,
     read_maybe_gzip,
@@ -147,7 +144,7 @@ def check_that_phenocode_is_unique(phenolist):
         phenocodes_stratifications = [
             [pheno["phenocode"], pheno["stratification"]]
             for pheno in phenolist
-            if not pheno.get("interaction")
+            if not pheno_has_interaction(pheno)
         ]
         seen = []
         duplicates = []
@@ -255,31 +252,12 @@ def filter_phenolist(phenolist, filter_func, name_for_debugging=""):
 
 
 def hide_small_numbers_of_samples(phenolist, minimum_visible_number=50):
-    """
-    Hide small numbers of cases for identifiability reasons.
-    """
-
+    # Hide small numbers of cases for identifiability reasons.
     for pheno in phenolist:
         for key in ["num_cases", "num_controls", "num_samples"]:
             if key in pheno and pheno[key] < minimum_visible_number:
                 pheno[key] = "<{}".format(minimum_visible_number)
     return phenolist
-
-
-def force_extra_fields(phenolist: List[dict],
-                       extra_fields: Tuple) -> List[dict]:
-    """
-    Force extra fields to exits, setting values to 'None'
-    """
-
-    # Extra fields that are not required in manifest file, but required in pheno-list.
-    for field in extra_fields:
-        for pheno in phenolist:
-            if field not in pheno:
-                pheno[field] = None
-
-    return phenolist
-
 
 def import_phenolist(filepath, import_func, required_fields):
     """
@@ -313,7 +291,7 @@ def import_phenolist(filepath, import_func, required_fields):
         )
 
 
-def _import_phenolist_csv(f, required_fields) -> List[dict]:
+def _import_phenolist_csv(f, required_fields) -> list[dict]:
     """
     Import phenolist csv and returns list of pheno ready to be jsonified.
     Forcing required fields to exists.
@@ -371,30 +349,50 @@ def _import_phenolist_csv(f, required_fields) -> List[dict]:
         if fieldname.startswith("stratification.")
     ]
 
+    if has_stratifications():
+        if not stratifications:
+            raise PheWebError("ENABLE_STRATIFICATIONS is set to True in `config.py` — your manifest file should contains stratifications columns")
+    else:
+        # Phenocode should be unique
+        
+        seen = []
+        duplicated = []
+        for row in rows:
+            phenocode = row[phenocode_colnum]
+            if phenocode in seen:
+                duplicated.append(phenocode)
+            else:
+                seen.append(phenocode)
+        if duplicated:
+            raise PheWebError(
+                            "ERROR: At least one phenocode is used by multiple phenotypes.\n"
+                            + "Here are some repeated phenocodes: {!r}\n".format(
+                                duplicated[:5]
+                            )
+                        )
+
+        # There should be no stratifications
+        if stratifications:
+            raise PheWebError("ENABLE_STRATIFICATIONS is set to False in `config.py` — your manifest file should not contains stratifications columns")
+
     # Listing stratification for every phenotypes
     stratification_list = []
 
-    for row in rows:
+    if stratifications:
+        for row in rows:
 
-        # Adding stratification even if empty
-        stratification_dict = {}
+            # Adding stratification even if empty
+            stratification_dict = {}
 
-        for i, stratification in enumerate(stratifications):
+            for i, stratification in enumerate(stratifications):
 
-            # If phenotype has give stratification, add it
-            if row[stratification_colnumbers[i]]:
-                stratification_dict[stratification.removeprefix("stratification.")] = (
-                    row[stratification_colnumbers[i]]
-                )
+                # If phenotype has give stratification, add it
+                if row[stratification_colnumbers[i]]:
+                    stratification_dict[stratification.removeprefix("stratification.")] = (
+                        row[stratification_colnumbers[i]]
+                    )
 
             stratification_list.append(stratification_dict)
-
-    if has_stratifications():
-        if not stratification_list:
-            raise PheWebError("ENABLE_STRATIFICATIONS is set to True in `config.py` — your manifest file should contains stratifications columns")
-    else:
-        if stratification_list:
-            raise PheWebError("ENABLE_STRATIFICATIONS is set to False in `config.py` — your manifest file should not contains stratifications columns")
 
     # Checking if any required field is missing for any phenotype
 
@@ -484,9 +482,6 @@ def split_values_on_pipes(phenolist):
 
 
 def listify_assoc_files(phenolist):
-    """
-    Ensure assoc file field is a list 
-    """
     for pheno in phenolist:
         if "assoc_files" in pheno and not isinstance(pheno["assoc_files"], list):
             if not isinstance(pheno["assoc_files"], str):
@@ -496,6 +491,22 @@ def listify_assoc_files(phenolist):
                     )
                 )
             pheno["assoc_files"] = [pheno["assoc_files"]]
+    return phenolist
+
+# convert "null" string in interaction to actual null
+
+
+def split_phenos_on_interaction(phenolist):
+    all_keys = list(set(itertools.chain.from_iterable(phenolist)))
+
+    # check if interaction is present
+    if "interaction" not in all_keys:
+        return phenolist
+
+    for pheno in phenolist:
+        if pheno["interaction"] == "null" or pheno["interaction"] == "":
+            pheno["interaction"] = None
+
     return phenolist
 
 
@@ -525,6 +536,17 @@ def boolify_boolean_cols(phenolist):
                 pheno[key] = value.strip().lower(
                 ) == "true"  # Convert to boolean
 
+    return phenolist
+
+
+def import_phenolist_post(phenolist, delimit_lists_with_pipe):
+    phenolist = interpret_json(phenolist)
+    if delimit_lists_with_pipe:
+        phenolist = split_values_on_pipes(phenolist)
+    phenolist = split_phenos_on_interaction(phenolist)
+    phenolist = listify_assoc_files(phenolist)
+    phenolist = numify_numeric_cols(phenolist)
+    phenolist = boolify_boolean_cols(phenolist)
     return phenolist
 
 
@@ -595,6 +617,49 @@ def _get_hashable(obj):
         return _hashabledict(obj)
     assert hasattr(obj, "__hash__")
     return obj
+
+
+def get_phenoc_strat_interaction(p):
+    """
+    Return frozenset of informations about a phenotype that makes it
+    unique (phenocode, stratifications, interaction).
+    Values order is irrelevent.
+    """
+    return frozenset([p["phenocode"]] +
+                     [v for v in list(p["stratification"].values())] +
+                     [str(p["interaction"])])
+
+
+def append_pheno_list(old_pheno_list, new_phenolist):
+    """
+    Replace entries in old_pheno_list with those from new_phenolist
+    when (phenocode, stratification) match, and append new ones.
+    """
+
+    existing_phenos = [
+        get_phenoc_strat_interaction(p)
+        for p in old_pheno_list
+    ]
+
+    new_phenos = [
+        get_phenoc_strat_interaction(p)
+        for p in new_phenolist
+    ]
+
+    pheno_intersection = set(existing_phenos).intersection(new_phenos)
+
+    if len(pheno_intersection) > 0:
+        str_pheno_intersection = "\n".join(
+            [" ".join(p) for p in pheno_intersection])
+        raise PheWebError(
+            f"New pheno-list contains phenotypes already existing in current pheno-list:\n{str_pheno_intersection}"
+        )
+
+    return old_pheno_list + new_phenolist
+
+
+def sort_by_phenocode(phenolist):
+    return sorted(phenolist, key=lambda pheno: pheno.get("phenocode", ""))
 
 
 def merge_in_info(phenolist, more_info_rows, allow_missing_fields=False):
@@ -758,7 +823,8 @@ def save_phenolist(phenolist, filepath=None):
 
 
 def write_phenolist_to_file(phenolist, f):
-    phenolist = sorted(phenolist, key=lambda pheno: pheno.get("phenocode", ""))
+
+    phenolist = sort_by_phenocode(phenolist)
     json.dump(phenolist, f, sort_keys=True, indent=1)
 
 
@@ -1125,16 +1191,8 @@ def run(argv):
         phenolist = import_phenolist(
             args.input_filepath, _import_phenolist_csv, required_fields)
 
-        # NOTE: Would remove that...
-        phenolist = interpret_json(phenolist)
-
-        if args.delimit_lists_with_pipe:
-            phenolist = split_values_on_pipes(phenolist)
-
-        # Data formating
-        phenolist = listify_assoc_files(phenolist)
-        phenolist = numify_numeric_cols(phenolist)
-        phenolist = boolify_boolean_cols(phenolist)
+        phenolist = import_phenolist_post(
+            phenolist, args.delimit_lists_with_pipe)
         save_phenolist(phenolist, filepath)
 
     p = subparsers.add_parser(
@@ -1147,6 +1205,12 @@ def run(argv):
         dest="filepath",
         help="output filepath (default: {!r})".format(
             default_phenolist_filepath),
+    )
+    p.add_argument(
+        "--no-header",
+        dest="no_header",
+        action="store_true",
+        help="whether input_filepath has no header, in which case columns will just be numbered",
     )
     p.add_argument(
         "--never-delimit-lists-with-pipe",
