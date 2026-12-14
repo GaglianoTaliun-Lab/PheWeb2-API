@@ -34,14 +34,16 @@ def should_run(matrix_gz_filepath) -> bool:
         return True
 
     # If the matrix's columns don't match the phenos in pheno-list, rebuild.
-    cur_phenocodes = set(pheno["phenocode"]
-                         for pheno in get_phenolist_no_interaction())
 
     if conf.has_stratifications():
         cur_phenocodes = OrderedSet(
             get_phenocode_with_suffixes(pheno)
             for pheno in get_phenolist_no_interaction()
         )
+    else:
+        cur_phenocodes = set(pheno["phenocode"]
+                        for pheno in get_phenolist_no_interaction())
+
 
     if not conf.has_stratifications():
         try:

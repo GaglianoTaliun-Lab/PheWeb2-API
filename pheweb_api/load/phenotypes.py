@@ -120,11 +120,11 @@ def should_run() -> bool:
     input_filepaths = []
 
     for pheno in get_phenotypes_to_process():
-        phenocode = pheno["phenocode"]
-        for strats in pheno["stratification"]:
-            phenocode = phenocode + "." + pheno["stratification"][strats]
+
+        pheno["phenocode"] = get_phenocode_with_suffixes(pheno)
+
         input_filepaths.append(
-            Path(get_pheno_filepath("manhattan", phenocode)))
+            Path(get_pheno_filepath("manhattan", pheno["phenocode"])))
 
     if not input_filepaths:
         return False

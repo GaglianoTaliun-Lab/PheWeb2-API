@@ -82,7 +82,7 @@ def use_tmp_path():
         os.environ.update(old_env)
         conf.overrides.clear()
         conf.overrides.update(old_overrides)
-        shutil.rmtree(tmp_path)
+        # shutil.rmtree(tmp_path)
 
 
 # ***********************************************************
@@ -215,6 +215,148 @@ def test_pad_gene(use_tmp_path):
 
 # ==================== TEST FIRST TIME INGEST ====================
 
+def test_first_time_ingest_no_interaction_stratification(use_tmp_path):
+    """
+    Testing a first time ingest with a single phenotype and a single site.
+    Using stratification and interaction.
+    """
+
+    conf.overrides["ENABLE_STRATIFICATIONS"] = False
+
+    print("==================== TEST FIRST TIME INGEST NO INTERACTION/STRATIFICATION====================")
+    summary_stat = dummy_summary_stats()
+    manifest_file = dummy_manifest_file_no_interaction_stratification(summary_stat)
+
+    # ======== Testing phenolist ========
+    run_phenolist([
+        "import-phenolist",
+        manifest_file,
+        "-f",
+        get_filepath("phenolist", must_exist=False)
+    ])
+
+    phenolist_fp = get_filepath("phenolist")
+
+    assert os.path.exists(phenolist_fp)
+
+    # asserting it contains summary_stat as assoc_file
+    with open(phenolist_fp, "r") as f:
+        data = json.load(f)
+        assert data[0]["assoc_files"][0] == summary_stat
+
+    dummy_phenocode = get_phenocode_with_suffixes(data[0])
+    assert dummy_phenocode == "DUMMY_COM"
+
+    # ======== Testing parseinputfile ========
+    run_parse_input_files([])
+
+    dummy_parsed_fp = get_pheno_filepath("parsed", dummy_phenocode)
+    assert Path(dummy_parsed_fp).exists()
+
+    # === Testing sites ===
+    run_sites([])
+
+    gene_aliases_fp = dummy_gene_aliases()
+    assert Path(gene_aliases_fp).exists()
+
+    dummy_rsids_filepath = dummy_rsids()
+
+    run_add_rsids([])
+
+    dummy_genes()
+
+    run_add_genes([])
+
+    run_make_cpras_rsids_sqlite3([])
+
+    run_augment_phenos([])
+
+    dummy_pheno_gz_filepath = get_pheno_filepath("pheno_gz", dummy_phenocode)
+    assert Path(dummy_pheno_gz_filepath).exists()
+
+    # ======== Testing matrix ========
+    run_matrix([])
+
+    matrix_gz_filepath = get_filepath(
+        "matrix"
+    )
+
+    assert Path(matrix_gz_filepath).exists()
+    assert Path(matrix_gz_filepath + ".tbi").exists()
+
+    assert MatrixReader(matrix_gz_filepath).get_phenocodes()[0] == \
+        "DUMMY_COM"
+
+    # ======== Testing gather_pvalues_for_each_gene ========
+    run_gather_pvalues_for_each_gene([])
+
+    best_phenos_by_gene_filepath = Path(get_filepath(
+        "best-phenos-by-gene-sqlite3", must_exist=False))
+
+    best_phenos_by_gene_db = sqlite3.connect(str(best_phenos_by_gene_filepath))
+    cur = best_phenos_by_gene_db.cursor()
+    cur.execute("SELECT * FROM best_phenos_for_each_gene")
+    best_phenos_for_each_gene = cur.fetchone()
+
+    expected = ("APOE",
+                '[{"test": "ADD-CONDTL", "category": "dummy_category", "num_cases": "", "num_controls": "", "num_samples": 26392, "phenocode": "DUMMY_COM", "phenostring": "dummy", "pval": 2.7e-69, "beta": -0.27, "sebeta": 0.016, "af": 0.081, "imp_quality": 1.00121, "n_samples": 26392, "distance_to_true_start": 3031, "is_in_real_range": true}]')
+    assert best_phenos_for_each_gene == expected
+
+    # ======== Testing manhattan ========
+    run_manhattan([])
+
+    manhattan_filepath = get_pheno_filepath("manhattan", dummy_phenocode)
+
+    assert Path(manhattan_filepath).exists()
+
+    run_qq([])
+
+    qq_filepath = get_pheno_filepath("qq", dummy_phenocode)
+    assert Path(qq_filepath).exists()
+
+    # ======== Testing phenotypes ========
+
+    run_phenotypes([])
+
+    phenotypes_filepath = get_filepath("phenotypes_summary", must_exist=False)
+    phenotypes_tsv_filepath = get_filepath(
+        "phenotypes_summary_tsv", must_exist=False)
+
+    assert Path(phenotypes_filepath).exists()
+    assert Path(phenotypes_tsv_filepath).exists()
+
+    # ======== Testing top_hits ========
+
+    run_top_hits([])
+
+    top_hits_filepath = get_filepath("top-hits")
+    top_hits_1k_filepath = get_filepath("top-hits-1k")
+    top_hits_tsv = get_filepath("top-hits-tsv")
+
+    assert Path(top_hits_filepath).exists()
+    assert Path(top_hits_1k_filepath).exists()
+    assert Path(top_hits_tsv).exists()
+
+    # ======== Testing best_of_pheno ========
+
+    run_best_of_pheno([])
+
+    best_of_pheno_filepath = get_pheno_filepath(
+        "best_of_pheno", dummy_phenocode)
+
+    assert Path(best_of_pheno_filepath).exists()
+
+    # ======== Testing autocomplete ========
+    AutocompleteLoading()
+
+    autocomplete_db_filepath = get_filepath(
+        "autocomplete_db")
+
+    assert Path(autocomplete_db_filepath).exists()
+
+    # ======== Testing process_assoc_files ========
+    run_process_assoc_files([])
+    assert True
 
 def test_first_time_ingest(use_tmp_path):
     """

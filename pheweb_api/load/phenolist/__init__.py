@@ -1,4 +1,4 @@
-from ...utils import PheWebError
+from ...utils import PheWebError, pheno_has_interaction
 from ...file_utils import (
     make_basedir,
     get_filepath,
@@ -144,7 +144,7 @@ def check_that_phenocode_is_unique(phenolist):
         phenocodes_stratifications = [
             [pheno["phenocode"], pheno["stratification"]]
             for pheno in phenolist
-            if "interaction" not in pheno.keys() or pheno["interaction"] is None
+            if not pheno_has_interaction(pheno)
         ]
         seen = []
         duplicates = []
@@ -259,17 +259,18 @@ def hide_small_numbers_of_samples(phenolist, minimum_visible_number=50):
                 pheno[key] = "<{}".format(minimum_visible_number)
     return phenolist
 
+def import_phenolist(filepath, import_func, required_fields):
+    """
+    Return a list-of-dicts with the original column names, or integers if none.
+    """
 
-def import_phenolist(filepath, has_header):
-    # Return a list-of-dicts with the original column names, or integers if none.
-    # It'd be great to use pandas for this.
+    # NOTE: It'd be great to use pandas for this.
     if not os.path.exists(filepath):
         raise PheWebError(
             "ERROR: unable to import {!r} because it doesn't exist".format(
                 filepath)
         )
     with read_maybe_gzip(filepath) as f:
-        # Try json.load(f)
         try:
             return json.load(f)
         except ValueError:
@@ -281,7 +282,7 @@ def import_phenolist(filepath, has_header):
                 )
         # Try csv.reader() with csv.Sniffer().sniff()
         f.seek(0)
-        phenos = _import_phenolist_csv(f, has_header)
+        phenos = import_func(f, required_fields)
         if phenos is not None:
             return phenos
         raise PheWebError(
@@ -290,7 +291,12 @@ def import_phenolist(filepath, has_header):
         )
 
 
-def _import_phenolist_csv(f, has_header):
+def _import_phenolist_csv(f, required_fields) -> list[dict]:
+    """
+    Import phenolist csv and returns list of pheno ready to be jsonified.
+    Forcing required fields to exists.
+    """
+
     # Note: If a csv (1) contains commas in quoted cells and (2) doesn't have any line that starts with a quoted cell,
     #       then sometimes this makes very bad choices.
     #       In particular, if all lines have the same number of some other character (even a letter), that character might become the delimeter.
@@ -306,82 +312,134 @@ def _import_phenolist_csv(f, has_header):
                 dialect.delimiter
             )
         )
+
+    # Extracting header
     f.seek(0)
     try:
         rows = list(csv.reader(f, dialect))
     except ValueError:
         return None
     num_cols = len(rows[0])
-    if has_header:
-        fieldnames, rows = rows[0], rows[1:]
-        if any(fieldname is None or fieldname == "" for fieldname in fieldnames):
-            if has_header == "augment":
-                fieldnames = [
-                    i if fieldname is None else fieldname
-                    for i, fieldname in enumerate(fieldnames)
-                ]
-            else:
-                raise PheWebError("bad csv header")
-        assert len(set(fieldnames)) == len(fieldnames)
-    else:
-        fieldnames = list(range(num_cols))
+
+    fieldnames, rows = rows[0], rows[1:]
+
+    # Any empty fieldnames?
+    if any(fieldname is None or fieldname == "" for fieldname in fieldnames):
+        raise PheWebError("bad csv header")
+
+    # Columns names are uniques
+    assert len(set(fieldnames)) == len(fieldnames)
+
+    # Ensuring manifest file have required fields
+    if any([field not in fieldnames for field in required_fields]):
+        raise PheWebError(f"Csv manifest file does not contains one of the following columns: {", ".join(required_fields)}")
+
+    # Adding stratification fields
+
+    phenocode_colnum = fieldnames.index("phenocode")
+
+    stratification_colnumbers = [
+        i
+        for i in range(0, len(fieldnames))
+        if fieldnames[i].startswith("stratification.")
+    ]
+    stratifications = [
+        fieldname
+        for fieldname in fieldnames
+        if fieldname.startswith("stratification.")
+    ]
 
     if has_stratifications():
-        stratification_colnumbers = [
-            i
-            for i in range(0, len(fieldnames))
-            if fieldnames[i].startswith("stratification.")
-        ]
-        stratifications = [
-            fieldname
-            for fieldname in fieldnames
-            if fieldname.startswith("stratification.")
-        ]
-
-        stratification_list = []
-
+        if not stratifications:
+            raise PheWebError("ENABLE_STRATIFICATIONS is set to True in `config.py` — your manifest file should contains stratifications columns")
+    else:
+        # Phenocode should be unique
+        
+        seen = []
+        duplicated = []
         for row in rows:
+            phenocode = row[phenocode_colnum]
+            if phenocode in seen:
+                duplicated.append(phenocode)
+            else:
+                seen.append(phenocode)
+        if duplicated:
+            raise PheWebError(
+                            "ERROR: At least one phenocode is used by multiple phenotypes.\n"
+                            + "Here are some repeated phenocodes: {!r}\n".format(
+                                duplicated[:5]
+                            )
+                        )
+
+        # There should be no stratifications
+        if stratifications:
+            raise PheWebError("ENABLE_STRATIFICATIONS is set to False in `config.py` — your manifest file should not contains stratifications columns")
+
+    # Listing stratification for every phenotypes
+    stratification_list = []
+
+    if stratifications:
+        for row in rows:
+
+            # Adding stratification even if empty
             stratification_dict = {}
+
             for i, stratification in enumerate(stratifications):
-                stratification_dict[stratification.removeprefix("stratification.")] = (
-                    row[stratification_colnumbers[i]]
-                )
+
+                # If phenotype has give stratification, add it
+                if row[stratification_colnumbers[i]]:
+                    stratification_dict[stratification.removeprefix("stratification.")] = (
+                        row[stratification_colnumbers[i]]
+                    )
 
             stratification_list.append(stratification_dict)
 
-        json_file = []
-        for index, row in enumerate(rows):
-            json_object = {}
-            for i in range(num_cols):
-                if not fieldnames[i].startswith("stratification."):
-                    json_object[fieldnames[i]] = row[i]
+    # Checking if any required field is missing for any phenotype
+
+    failing_phenotypes = {}
+
+    required_fields_idx = [i for i in range(
+        len(fieldnames)) if fieldnames[i] in required_fields]
+
+    for row in rows:
+        missing_fields = []
+        for f in required_fields_idx:
+            if not row[f]:
+                missing_fields.append(fieldnames[f])
+
+        if missing_fields:
+            idx = row[phenocode_colnum] + "." + ".".join(row[i] for i in stratification_colnumbers)
+            failing_phenotypes[idx] = ", ".join(missing_fields)
+
+    # If so, raising error and printing missing pheno/values
+    if failing_phenotypes:
+        phenocode_idx = fieldnames.index("phenocode")
+        error_msg = []
+        for pheno, missing_fields in failing_phenotypes.items():
+            phenocode = pheno[phenocode_idx]
+            stratifications = "_".join(
+                strat for s, strat in enumerate(stratifications) if pheno[s])
+            error_msg.append(
+                f"{phenocode} {stratifications}: {missing_fields}")
+        error_msg = "\n".join(error_msg)
+        raise PheWebError(
+            f"Error ingesting manifest file, some phenotypes are missing value(s) for required fields: \n{error_msg}")
+
+    # Extracting every phenotype and adding to list
+    # Every phenotype is a dictionnary
+    phenolist = []
+
+    for index, row in enumerate(rows):
+        json_object = {}
+        for i in range(num_cols):
+
+            if not fieldnames[i].startswith("stratification."):
+                json_object[fieldnames[i]] = row[i]
+        if stratification_list:
             json_object["stratification"] = stratification_list[index]
-            json_file.append(json_object)
+        phenolist.append(json_object)
 
-    # if stratified:
-    #     col_stratification = fieldnames.index("stratification")
-    #     stratification_list = [value[col_stratification].split(";") for value in rows]
-    #     stratifications_list = []
-    #     for stratifications in stratification_list:
-    #         stratification_dict = {}
-    #         for stratification in stratifications:
-    #             stratification_dict[stratification.split(":")[0]] = (
-    #                 stratification.split(":")[1]
-    #             )
-    #         stratifications_list.append(stratification_dict)
-
-    #     json_file = []
-    #     for index, row in enumerate(rows):
-    #         json_object = {}
-    #         for i in range(num_cols):
-    #             if i != col_stratification:
-    #                 json_object[fieldnames[i]] = row[i]
-    #         json_object["stratification"] = stratifications_list[index]
-    #         json_file.append(json_object)
-    else:
-        json_file = [{fieldnames[i]: row[i]
-                      for i in range(num_cols)} for row in rows]
-    return json_file
+    return phenolist
 
 
 def interpret_json(phenolist):
@@ -448,9 +506,6 @@ def split_phenos_on_interaction(phenolist):
     for pheno in phenolist:
         if pheno["interaction"] == "null" or pheno["interaction"] == "":
             pheno["interaction"] = None
-        # HX: need to delete
-        # else:
-        #     convert_interaction(pheno)
 
     return phenolist
 
@@ -599,12 +654,6 @@ def append_pheno_list(old_pheno_list, new_phenolist):
         raise PheWebError(
             f"New pheno-list contains phenotypes already existing in current pheno-list:\n{str_pheno_intersection}"
         )
-
-    # Keep only old entries not replaced
-    # filtered_old = [
-    #     p for p in old_pheno_list
-    #     if get_phenoc_strat_interaction(p) not in seen_keys
-    # ]
 
     return old_pheno_list + new_phenolist
 
@@ -1134,7 +1183,14 @@ def run(argv):
     @add_subcommand("import-phenolist")
     def importPhenolist(args):
         filepath = args.filepath or default_phenolist_filepath
-        phenolist = import_phenolist(args.input_filepath, not args.no_header)
+
+        # Some fields are required
+        required_fields = ("phenocode", "phenostring",
+                           "assoc_files", "num_samples")
+
+        phenolist = import_phenolist(
+            args.input_filepath, _import_phenolist_csv, required_fields)
+
         phenolist = import_phenolist_post(
             phenolist, args.delimit_lists_with_pipe)
         save_phenolist(phenolist, filepath)

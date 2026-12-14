@@ -21,9 +21,11 @@ class PhewasMatrixReader:
             "rsids": [],
             "phenos": [],
         }
-        tsvpath = f"matrix.{stratification}.tsv.gz"
-        self.filepath = os.path.join(
-            get_pheweb_data_dir(), "matrix-stratified", tsvpath)
+        if stratification:
+            self.filepath = os.path.join(
+                get_pheweb_data_dir(), "matrix-stratified", f"matrix.{stratification}.tsv.gz")
+        else:
+            self.filepath = os.path.join(get_pheweb_data_dir(), "matrix.tsv.gz")
         csv.register_dialect(
             "pheweb-internal-dialect",
             delimiter="\t",
@@ -61,7 +63,7 @@ class PhewasMatrixReader:
         """
         index = {}
         for phenotype in phenotypes_data:
-            strat = phenotype.get("stratification", {})
+            strat = phenotype.get("stratification") or {}
             strat_values = tuple(strat[k] for k in sorted(strat))
             key = (phenotype["phenocode"],) + strat_values
             index.setdefault(key, []).append(phenotype)
@@ -120,11 +122,7 @@ class PhewasMatrixReader:
                         # Split the phenocode into base + stratification values
                         phenocode_parts = phenocode.split(".")
                         # pheno_basic_info = self.phenotype_data_with_index.get((phenocode_parts[0],phenocode_parts[1],phenocode_parts[2]), [])[0]
-                        key = (
-                            phenocode_parts[0],
-                            phenocode_parts[1],
-                            phenocode_parts[2],
-                        )
+                        key = tuple(phenocode_parts)
 
                         pheno_list = self.phenotype_data_with_index.get(
                             key, [])

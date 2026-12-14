@@ -97,6 +97,17 @@ def dummy_manifest_file(summary_stat) -> str:
 
     return manifest
 
+def dummy_manifest_file_no_interaction_stratification(summary_stat) -> str:
+
+    manifest = get_generated_path("manifest-example.csv")
+
+    header = "phenocode,phenostring,assoc_files,num_samples,num_cases,num_controls,category\n"
+    line1 = f"DUMMY_COM,dummy,{summary_stat},26392,,,dummy_category\n"
+
+    with open(manifest, "w") as f:
+        f.writelines([header, line1])
+
+    return manifest
 
 def dummy_phenolist() -> str:
 

@@ -1,4 +1,4 @@
-from ..utils import get_phenotype_summary
+from ..utils import get_phenotype_summary, get_phenocode_with_stratifications, get_phenocode_with_suffixes
 from .. import conf
 from ..file_utils import (
     get_tmp_path,
@@ -6,7 +6,6 @@ from ..file_utils import (
     write_heterogenous_variantfile,
     get_filepath,
     get_pheno_filepath,
-    get_phenocode_with_stratifications,
     backup_file
 )
 
@@ -20,10 +19,8 @@ from typing import Dict, Any, List, Iterator
 
 
 def get_hits(pheno: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
-    if pheno["interaction"] is not None:
-        pheno["phenocode"] += ".interaction-" + pheno["interaction"]
-    if conf.has_stratifications():
-        pheno["phenocode"] = get_phenocode_with_stratifications(pheno)
+
+    pheno["phenocode"] = get_phenocode_with_suffixes(pheno)
 
     with open(get_pheno_filepath("manhattan", pheno["phenocode"])) as f:
         variants = json.load(f)["unbinned_variants"]
@@ -63,7 +60,7 @@ def should_run() -> bool:
         input_filepaths = [
             Path(
                 get_pheno_filepath(
-                    "manhattan", get_phenocode_with_stratifications(pheno)
+                    "manhattan", get_phenocode_with_suffixes(pheno)
                 )
             )
             for pheno in get_phenotype_summary()

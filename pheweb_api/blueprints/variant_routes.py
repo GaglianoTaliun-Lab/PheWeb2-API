@@ -17,6 +17,7 @@ def get_variant_service():
             )
     return g.variant
 
+@api.route("/<variant_code>", defaults={"stratification": None})
 @api.route("/<variant_code>/<stratification>")
 class Variant(Resource):
     @cache.cached(timeout=300)

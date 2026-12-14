@@ -1,6 +1,7 @@
-from ..utils import (get_phenolist,
-                     get_phenotypes_to_process,
+from ..utils import (get_phenotypes_to_process,
+                     pheno_has_interaction,
                      PheWebError,
+                     get_phenocode_with_interaction,
                      get_phenocode_with_stratifications)
 from .. import conf
 from ..file_utils import (
@@ -35,8 +36,8 @@ def run(argv: List[str]) -> None:
 
     # Single loop to handle both updates
     for pheno in phenos:
-        if pheno["interaction"] is not None:
-            pheno["phenocode"] += ".interaction-" + pheno["interaction"]
+        if pheno_has_interaction(pheno):
+            pheno["phenocode"] = get_phenocode_with_interaction(pheno)
         if conf.has_stratifications():
             pheno["phenocode"] = get_phenocode_with_stratifications(pheno)
 
